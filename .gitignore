@@ -1,0 +1,32 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments & secrets
+.venv/
+.env
+.streamlit/secrets.toml
+
+# Runtime uploads & local vector database
+/uploads/
+qdrant_storage/
+
+# IDE configurations
+.idea/
+.vscode/
+
+# Database & SQLite files
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+users.db
+
+# Logs & OS metadata
+*.log
+.DS_Store
+Thumbs.db
