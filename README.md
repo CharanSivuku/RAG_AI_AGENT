@@ -9,9 +9,11 @@
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688.svg)](https://fastapi.tiangolo.com/)
 [![Streamlit](https://img.shields.io/badge/UI-Streamlit%20Studio-FF4B4B.svg)](https://streamlit.io/)
 
-A production-grade, event-driven **Retrieval-Augmented Generation (RAG)** application engineered for high reliability, zero-cost local vectorization, multi-format document reasoning, and transparent agentic decision tracing.
+A production-grade, event-driven **Retrieval-Augmented Generation (RAG)** application engineered for high reliability, zero-cost local vectorization, multi-format document reasoning, multi-tenant user isolation, and transparent agentic decision tracing.
 
-Powered by a **Multi-Model Groq architecture** (`openai/gpt-oss-120b` generator + `openai/gpt-oss-20b` evaluator), **FastEmbed** local dense embeddings (`BAAI/bge-small-en-v1.5`), a self-reflective **LangGraph Corrective RAG (CRAG)** graph, **Inngest** durable execution workflows, **Qdrant** vector storage, and a modern multi-tab **Streamlit Studio**.
+🌐 **Live Demo**: **[https://ragaiagent-qsuwwugcvlxdkyzyqgbihs.streamlit.app/](https://ragaiagent-qsuwwugcvlxdkyzyqgbihs.streamlit.app/)**
+
+Powered by a **Multi-Model Groq architecture** (`openai/gpt-oss-120b` generator + `qwen/qwen3.8-27b` evaluator), **FastEmbed** local dense embeddings (`BAAI/bge-small-en-v1.5`), a self-reflective **LangGraph Corrective RAG (CRAG)** graph, **Inngest** durable execution workflows, **Qdrant** vector storage, and a multi-tab **Streamlit Studio** with per-user authentication.
 
 ---
 
@@ -57,9 +59,10 @@ graph TD
 | Component | Technology | Rationale |
 | :--- | :--- | :--- |
 | **Generator LLM** | **Groq: `openai/gpt-oss-120b`** | High-reasoning model for synthesizing context-grounded final responses with source citations. |
-| **Evaluator LLM** | **Groq: `openai/gpt-oss-20b`** | Ultra-fast model optimized for document grading, semantic query rewriting, and groundedness verification. |
+| **Evaluator LLM** | **Groq: `qwen/qwen3.8-27b`** | Ultra-fast model optimized for document grading, semantic query rewriting, and groundedness verification. |
 | **Embeddings** | **FastEmbed: `BAAI/bge-small-en-v1.5`** | **100% Free, runs locally on CPU**. Produces dense 384-dimensional vectors with zero API rate limits and zero quota costs (eliminates OpenAI 429 errors). |
 | **Vector Storage** | **Qdrant (Local Embedded Disk / Remote)** | Embedded disk storage in `./qdrant_storage` with thread-safe client caching, auto-healing collection dimension matching, and cloud support. |
+| **Auth & Isolation** | **SQLite PBKDF2 + Qdrant Filters** | Per-user Sign In / Create Account (plus shared Guest mode) with isolated document namespaces (`user_id`) and optional `public` demo docs. |
 | **Agentic Framework**| **LangGraph (CRAG)** | Cyclic state graph orchestrating retrieval, document relevance evaluation, query reformulation, and fact checks. |
 | **Durable Execution**| **Inngest** | Background event orchestration with step memoization, automatic retries, and failure recovery. |
 | **User Interface** | **Streamlit Studio** | Clean 4-tab dashboard separating conversational chat from detailed agent workflow traces. |
@@ -142,7 +145,7 @@ The application implements a multi-stage **Corrective RAG (CRAG)** evaluation pi
 
 ### 2. Document Relevance Grading (`grade_documents_node`)
 - **Purpose**: Filters out retrieved chunks that are noisy, misleading, or irrelevant to the question.
-- **Mechanism**: The evaluator LLM (`openai/gpt-oss-20b`) evaluates each candidate chunk individually and assigns a binary relevance grade (`yes` / `no`).
+- **Mechanism**: The evaluator LLM (`qwen/qwen3.8-27b`) evaluates each candidate chunk individually and assigns a binary relevance grade (`yes` / `no`).
 - **Benefit**: Ensures only relevant context enters the generator prompt, reducing context window clutter and hallucination risks.
 
 ### 3. Controlled Query Reformulation (`rewrite_query_node`)
@@ -163,7 +166,7 @@ The RAG agent has been verified and benchmarked against four primary categories 
 
 | Question Category | Typical User Prompts | Agent Workflow & Evaluation Behavior |
 | :--- | :--- | :--- |
-| **1. Conversational Chit-Chat & Greetings** | • `"hi"`<br>• `"hello there"`<br>• `"who are you?"`<br>• `"help"` | • **Evaluation**: Intent filter identifies conversational greeting.<br>• **Execution**: Bypasses vector retrieval loop immediately.<br>• **Output**: Responds in **< 0.1s** with a warm introduction, lists indexed documents (`23je0265_1 (6).pdf`), and invites questions. |
+| **1. Conversational Chit-Chat & Greetings** | • `"hi"`<br>• `"hello there"`<br>• `"who are you?"`<br>• `"help"` | • **Evaluation**: Intent filter identifies conversational greeting.<br>• **Execution**: Bypasses vector retrieval loop immediately.<br>• **Output**: Responds in **< 0.1s** with a warm introduction, lists currently indexed documents, and invites questions. |
 | **2. Factual & Specific Document Inquiries** | • `"What is the roll number mentioned in the document?"`<br>• `"What are the key policy deadlines?"`<br>• `"What eligibility criteria are listed?"` | • **Evaluation**: Retrieves top-k chunks, evaluator grades chunks as relevant.<br>• **Execution**: Generator synthesizes an exact answer citing `[Source 1]`.<br>• **Output**: Accurate factual answer with match percentage and verified groundedness badge. |
 | **3. Document Summaries & Overview Requests** | • `"Summarize this document"`<br>• `"What is this PDF about?"`<br>• `"Give me the main takeaways."` | • **Evaluation**: Retrieves representative document chunks across sections.<br>• **Execution**: Chunks pass topical relevance; generator constructs a structured executive overview.<br>• **Output**: Comprehensive summary with source attribution. |
 | **4. Out-of-Domain / Unanswerable Questions** | • `"What is the weather in Tokyo?"`<br>• `"Who won the 2024 World Cup?"`<br>• (Questions unrelated to indexed docs) | • **Evaluation**: Evaluator grades candidate chunks as irrelevant (`no`).<br>• **Execution**: Reformulates query once, confirms zero relevant chunks, and exits cleanly.<br>• **Output**: Transparent, honest fallback: *"I could not find relevant information in the uploaded documents to answer your question... Please verify relevant files are uploaded."* (Zero hallucinations). |
@@ -173,19 +176,26 @@ The RAG agent has been verified and benchmarked against four primary categories 
 ## 📁 Project Structure
 
 ```
-RAG_AGENT_APP/
-├── config.py                 # Centralized configuration & environment loader
+RAG_AI_AGENT/
+├── auth.py                   # SQLite PBKDF2 authentication & Streamlit Sign-In/Guest UI
+├── config.py                 # Centralized configuration loader (.env + st.secrets)
 ├── custom_types.py           # Pydantic models (chunks, citations, queries, agent steps)
 ├── data_loader.py            # Multi-format doc parser (PDF, DOCX, TXT, MD) & FastEmbed embedder
-├── vector_db.py              # Production Qdrant storage manager (singleton client cache)
+├── vector_db.py              # Production Qdrant storage manager (multi-tenant isolation & caching)
 ├── rag_graph.py              # LangGraph Agentic CRAG engine (grading, rewrite, groundedness)
 ├── main.py                   # FastAPI application + Inngest durable workflows
-├── streamlit_app.py          # Modern Streamlit studio (separated Chat & Workflow tabs)
+├── streamlit_app.py          # Multi-tab Streamlit studio (Chat, Workflow, Ingestion, Inspector)
+├── sync_to_cloud.py          # CLI utility to sync local Qdrant vectors to Qdrant Cloud
+├── tests/
+│   ├── os_textbook_test_suite_50.json  # 50-question red-teaming & grounding benchmark suite
+│   ├── rag_evaluator.py      # LLM-as-a-Judge grounding & safety evaluator
+│   └── run_full_evaluation.py# Automated benchmark runner
+├── .streamlit/config.toml    # Streamlit dark theme & headless server configuration
 ├── pyproject.toml            # Project packaging & dependency specifications
 ├── requirements.txt          # Pinned dependency requirements
+├── uv.lock                   # Reproducible uv dependency lockfile
+├── .python-version           # Python 3.13 target version
 ├── .env.example              # Environment variables template
-├── uploads/                  # Uploaded document staging directory
-├── qdrant_storage/           # Local Qdrant embedded collection storage
 └── README.md                 # Complete system documentation
 ```
 
@@ -244,7 +254,7 @@ EMBEDDING_DIM=384
 LLM_PROVIDER=groq
 GROQ_API_KEY=gsk_your_groq_api_key_here
 GROQ_GENERATION_MODEL=openai/gpt-oss-120b
-GROQ_EVALUATION_MODEL=openai/gpt-oss-20b
+GROQ_EVALUATION_MODEL=qwen/qwen3.8-27b
 
 # Qdrant Vector DB Settings (Embedded Local Disk)
 QDRANT_MODE=local
@@ -297,6 +307,31 @@ For distributed event-driven execution and REST API access:
    ```
    Enable the **"Use Inngest Dev Server"** toggle in the sidebar to route queries through Inngest.
 
+### Option C: Deploy on Streamlit Community Cloud
+
+1. Push the repository to GitHub (`streamlit_app.py` as the main file path, Python `3.13`).
+2. Add your secrets in **App Settings → Secrets** (TOML):
+   ```toml
+   LLM_PROVIDER = "groq"
+   GROQ_API_KEY = "gsk_your_groq_api_key_here"
+   GROQ_GENERATION_MODEL = "openai/gpt-oss-120b"
+   GROQ_EVALUATION_MODEL = "qwen/qwen3.8-27b"
+   EMBEDDING_PROVIDER = "fastembed"
+   FASTEMBED_MODEL = "BAAI/bge-small-en-v1.5"
+   EMBEDDING_DIM = "384"
+   QDRANT_MODE = "local"
+   ```
+3. *(Optional)* For persistent cloud vectors across restarts, configure a Qdrant Cloud cluster (`QDRANT_MODE = "remote"`, `QDRANT_URL`, `QDRANT_API_KEY`) and sync local embeddings with:
+   ```bash
+   uv run python sync_to_cloud.py --url https://<cluster-id>.cloud.qdrant.io:6333 --api-key <API_KEY>
+   ```
+
+### Running the QA & Red-Teaming Evaluation Suite
+
+```bash
+uv run python tests/run_full_evaluation.py --limit 10
+```
+
 ---
 
 ## 🔌 API Reference
@@ -319,11 +354,11 @@ For distributed event-driven execution and REST API access:
 | `LLM_PROVIDER` | `groq` | LLM provider: `groq` (ultra-fast free tier) or `openai` |
 | `GROQ_API_KEY` | *(Required if Groq)* | Groq API secret key |
 | `GROQ_GENERATION_MODEL` | `openai/gpt-oss-120b` | High-reasoning model for grounded answer synthesis |
-| `GROQ_EVALUATION_MODEL` | `openai/gpt-oss-20b` | Fast model for document grading, query rewriting, and fact checks |
+| `GROQ_EVALUATION_MODEL` | `qwen/qwen3.8-27b` | Fast model for document grading, query rewriting, and fact checks |
 | `EMBEDDING_PROVIDER` | `fastembed` | Embedding provider: `fastembed` (local, free) or `openai` |
 | `FASTEMBED_MODEL` | `BAAI/bge-small-en-v1.5` | FastEmbed embedding model name |
 | `EMBEDDING_DIM` | `384` | Vector dimensionality (384 for BGE-small, 3072 for OpenAI large) |
-| `QDRANT_MODE` | `local` | Storage mode: `local` (embedded disk) or `remote` (server / cloud) |
+| `QDRANT_MODE` | `auto` | Storage mode: `auto` (remote with local fallback), `local` (embedded disk), or `remote` (server / cloud) |
 | `QDRANT_STORAGE_PATH` | `./qdrant_storage` | Local directory for embedded Qdrant database |
 | `QDRANT_COLLECTION_NAME` | `rag_documents` | Collection name in Qdrant |
 | `AGENTIC_RAG_MAX_LOOPS` | `1` | Maximum query reformulation loops permitted per question |
