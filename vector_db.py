@@ -323,24 +323,46 @@ class QdrantStorage:
 
     def delete_source(self, source_id: str, user_id: Optional[str] = None) -> bool:
         try:
-            conditions = [
+            must_conditions: List[Any] = [
                 FieldCondition(
                     key="source",
                     match=MatchValue(value=source_id),
                 )
             ]
+            should_conditions: Optional[List[Any]] = None
+
             if user_id:
-                conditions.append(
-                    FieldCondition(
-                        key="user_id",
-                        match=MatchValue(value=user_id),
-                    )
-                )
+                if user_id == "guest":
+                    should_conditions = [
+                        FieldCondition(key="user_id", match=MatchValue(value="guest")),
+                        FieldCondition(key="user_id", match=MatchValue(value="public")),
+                    ]
+                else:
+                    should_conditions = [
+                        FieldCondition(key="user_id", match=MatchValue(value=user_id)),
+                        Filter(
+                            must=[
+                                FieldCondition(key="user_id", match=MatchValue(value="public")),
+                                FieldCondition(key="uploaded_by", match=MatchValue(value=user_id)),
+                            ]
+                        ),
+                    ]
+
+            points_filter = Filter(must=must_conditions, should=should_conditions)
+            matched = self.client.count(
+                collection_name=self.collection,
+                count_filter=points_filter,
+                exact=True,
+            ).count
+            if matched == 0:
+                logger.info(f"No deletable points matched source '{source_id}' (user_id={user_id}).")
+                return False
+
             self.client.delete(
                 collection_name=self.collection,
-                points_selector=Filter(must=conditions),
+                points_selector=points_filter,
             )
-            logger.info(f"Deleted points for source '{source_id}' (user_id={user_id}) from '{self.collection}'.")
+            logger.info(f"Deleted {matched} point(s) for source '{source_id}' (user_id={user_id}) from '{self.collection}'.")
             return True
         except Exception as e:
             logger.error(f"Failed to delete source '{source_id}': {e}")

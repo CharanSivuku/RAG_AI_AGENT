@@ -329,7 +329,7 @@ def direct_rag_query(question: str, top_k: int, user_id: Optional[str] = None) -
     }
 
 
-def direct_document_ingest(file_path: Path, user_id: Optional[str] = None) -> int:
+def direct_document_ingest(file_path: Path, user_id: Optional[str] = None, uploaded_by: Optional[str] = None) -> int:
     """Directly chunks and vectors a document into Qdrant for a specific user."""
     doc_chunks = load_and_chunk_document(str(file_path), source_id=file_path.name)
     if not doc_chunks:
@@ -346,6 +346,7 @@ def direct_document_ingest(file_path: Path, user_id: Optional[str] = None) -> in
             "chunk_index": i,
             "file_type": doc_chunks[i].file_type,
             "user_id": user_id,
+            "uploaded_by": uploaded_by or user_id,
             **doc_chunks[i].metadata,
         }
         for i in range(len(doc_chunks))
@@ -429,8 +430,11 @@ with st.sidebar:
                 st.caption(f"📄 {src}")
             with c2:
                 if st.button("✕", key=f"del_{src}", help=f"Delete {src}"):
-                    get_vector_store().delete_source(src, user_id=current_user_id)
-                    st.toast(f"Deleted {src}")
+                    deleted = get_vector_store().delete_source(src, user_id=current_user_id)
+                    if deleted:
+                        st.toast(f"Deleted {src}")
+                    else:
+                        st.warning(f"Only the uploader or a guest can delete shared document '{src}'.")
                     st.rerun()
     else:
         st.info("No documents uploaded yet.")
@@ -855,7 +859,7 @@ with tab_upload:
                         status.update(label=f"Ingestion event sent for '{up_file.name}'!", state="complete")
                     else:
                         st.write("Parsing, splitting sentences, and embedding vectors...")
-                        count = direct_document_ingest(saved_path, user_id=target_user_id)
+                        count = direct_document_ingest(saved_path, user_id=target_user_id, uploaded_by=current_user_id)
                         status.update(label=f"Successfully indexed '{up_file.name}' ({count} chunks)!", state="complete")
 
                     progress_bar.progress((i + 1) / total)
